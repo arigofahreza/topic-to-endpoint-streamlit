@@ -1,0 +1,91 @@
+# Project Context: Kafka Topic to File Streamlit App
+
+## Project Name
+**kafka-topic-file-streamlit**
+
+## Tujuan
+Aplikasi ini digunakan untuk:
+1. Mengambil data dari **Kafka Confluent topics** dan menyimpannya ke **MinIO** dalam format **CSV atau Parquet**.  
+2. Menyediakan **antarmuka pengguna (UI)** berbasis **Streamlit** dengan dua menu utama:
+   - **Configuration:** untuk pengaturan koneksi Kafka dan format output.
+   - **Query:** untuk eksplorasi dan query hasil file Parquet yang sudah tersimpan.
+
+---
+
+## Struktur Menu dan Fungsionalitas
+
+### 🧩 Menu 1: Configuration
+Berfungsi untuk mengatur koneksi dan proses konsumsi Kafka.
+
+#### Bagian: Kafka Configuration
+- **Input:**
+  - `bootstrap_servers` → alamat broker Kafka Confluent
+  - `security.protocol`, `sasl.mechanism`, `sasl.username`, `sasl.password` (opsional)
+- **Tombol:** `Test Connection`
+  - Mengecek apakah koneksi ke Kafka berhasil
+streamlit==1.39.0
+confluent-kafka==2.5.3
+pandas==2.2.3
+pyarrow==17.0.0
+fastparquet==2024.5.0
+minio==7.2.8
+duckdb==1.1.2
+sqlalchemy==2.0.34
+python-dateutil==2.9.0
+#### Bagian: Topic Selection
+- **Daftar Topic:** Menampilkan semua topic yang tersedia dari Kafka
+- **Opsi Konsumsi:**
+  - Berdasarkan **rentang tanggal**
+  - Berdasarkan **jumlah message**
+  - **Consume all messages**
+
+#### Bagian: Output Configuration
+- **Output format:** Pilihan antara `CSV` atau `Parquet`
+- **Lokasi Output:** Menyimpan hasil ke MinIO
+
+---
+
+### 📊 Menu 2: Query
+Digunakan untuk menampilkan dan melakukan query terhadap file Parquet yang sudah tersimpan.
+
+#### Bagian: File Selection
+- Menampilkan **daftar file Parquet** yang tersedia di MinIO
+- Pengguna dapat memilih file untuk di-query
+
+#### Bagian: Query Input
+- **Text Box:** Tempat pengguna menulis query SQL (misal `SELECT * FROM data WHERE ...`)
+- **Tombol:** `Submit Query`
+
+#### Bagian: Query Result
+- Hasil query ditampilkan dalam bentuk **tabel interaktif Streamlit**
+
+---
+
+## Teknologi Utama
+- **Python 3.10**
+- **Streamlit** → UI interaktif
+- **confluent-kafka** → koneksi Kafka Confluent
+- **pandas** → manipulasi data
+- **pyarrow / fastparquet** → format Parquet
+- **minio** → penyimpanan hasil file
+- **sqlalchemy + duckdb** → query data Parquet lokal
+
+---
+
+## File: `requirements.txt`
+streamlit
+confluent-kafka
+pandas
+pyarrow
+fastparquet
+minio
+duckdb
+sqlalchemy
+python-dateutil
+
+---
+
+## Catatan
+- Aplikasi Streamlit akan dijalankan secara lokal (misalnya di `localhost:8501`).
+- Pastikan kredensial Kafka dan MinIO disimpan dengan aman (misalnya melalui `.env`).
+- Data hasil konsumsi Kafka akan disimpan sementara sebelum diunggah ke MinIO.
