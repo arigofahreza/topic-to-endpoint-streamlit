@@ -5,6 +5,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import List, Dict, Optional, Generator, Tuple
 import streamlit as st
+from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
@@ -72,16 +73,32 @@ class KafkaUtils:
         
         return Consumer(consumer_config)
     
-    def consume_messages_by_count(self, topic: str, message_count: int) -> Generator[Dict, None, None]:
+    @staticmethod
+    def append_to_file(file_path: Path, data: dict) -> bool:
+        """Append data to a file"""
+        fieldnames = list(data.keys())
+        values = [str(data.get(k, '')) for k in fieldnames]
+        write_header = not file_path.exists() or file_path.stat().st_size == 0
+        try:
+            with open(file_path, 'a', encoding='utf-8') as f:
+                if write_header:
+                    f.write(','.join(fieldnames) + '\n')
+                f.write(','.join(values) + '\n')
+            return True
+        except Exception as e:
+            logger.error(f"Error appending to file {file_path}: {e}")
+            return False
+    
+    def consume_messages_by_count(self, file_path: Path, topic: str, message_count: int) -> None:
         """Consume a specific number of messages from a topic"""
         consumer = self.create_consumer()
-        
+
         try:
             consumer.subscribe([topic])
             consumed_count = 0
             
             while consumed_count < message_count:
-                msg = consumer.poll(timeout=5.0)
+                msg = consumer.poll(timeout=0.1)
                 
                 if msg is None:
                     continue
@@ -107,14 +124,10 @@ class KafkaUtils:
                         'value': msg.value().decode('utf-8') if msg.value() else None
                     }
                     
-                    # Try to parse JSON if possible
-                    if message_data['value']:
-                        try:
-                            message_data['parsed_value'] = json.loads(message_data['value'])
-                        except json.JSONDecodeError:
-                            message_data['parsed_value'] = message_data['value']
-                    
-                    yield message_data
+                    status = self.append_to_file(file_path, message_data)
+                    if not status:
+                        logger.error(f"Failed to append message to file {file_path}")
+                        break
                     consumed_count += 1
                     
                 except Exception as e:
@@ -123,9 +136,9 @@ class KafkaUtils:
         
         finally:
             consumer.close()
-    
-    def consume_messages_by_date_range(self, topic: str, start_date: datetime, 
-                                     end_date: datetime) -> Generator[Dict, None, None]:
+
+    def consume_messages_by_date_range(self, file_path: Path, topic: str, start_date: datetime,
+                                         end_date: datetime) -> None:
         """Consume messages within a date range"""
         consumer = self.create_consumer()
         
@@ -168,64 +181,10 @@ class KafkaUtils:
                         'value': msg.value().decode('utf-8') if msg.value() else None
                     }
                     
-                    # Try to parse JSON if possible
-                    if message_data['value']:
-                        try:
-                            message_data['parsed_value'] = json.loads(message_data['value'])
-                        except json.JSONDecodeError:
-                            message_data['parsed_value'] = message_data['value']
-                    
-                    yield message_data
-                    
-                except Exception as e:
-                    logger.error(f"Error processing message: {e}")
-                    continue
-        
-        finally:
-            consumer.close()
-    
-    def consume_all_messages(self, topic: str, max_messages: int = 10000) -> Generator[Dict, None, None]:
-        """Consume all available messages from a topic (with safety limit)"""
-        consumer = self.create_consumer()
-        
-        try:
-            consumer.subscribe([topic])
-            consumed_count = 0
-            
-            while consumed_count < max_messages:
-                msg = consumer.poll(timeout=5.0)
-                
-                if msg is None:
-                    # No more messages for 5 seconds, assume we've reached the end
-                    break
-                
-                if msg.error():
-                    if msg.error().code() == KafkaError._PARTITION_EOF:
+                    status = self.append_to_file(file_path, message_data)
+                    if not status:
+                        logger.error(f"Failed to append message to file {file_path}")
                         break
-                    else:
-                        logger.error(f"Consumer error: {msg.error()}")
-                        break
-                
-                try:
-                    # Parse message
-                    message_data = {
-                        'topic': msg.topic(),
-                        'partition': msg.partition(),
-                        'offset': msg.offset(),
-                        'timestamp': msg.timestamp(),
-                        'key': msg.key().decode('utf-8') if msg.key() else None,
-                        'value': msg.value().decode('utf-8') if msg.value() else None
-                    }
-                    
-                    # Try to parse JSON if possible
-                    if message_data['value']:
-                        try:
-                            message_data['parsed_value'] = json.loads(message_data['value'])
-                        except json.JSONDecodeError:
-                            message_data['parsed_value'] = message_data['value']
-                    
-                    yield message_data
-                    consumed_count += 1
                     
                 except Exception as e:
                     logger.error(f"Error processing message: {e}")

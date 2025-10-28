@@ -60,7 +60,11 @@ def show_configuration_page():
                 
                 # Get available topics
                 topics = kafka_utils.get_topics()
-                st.session_state.available_topics = topics
+                filtered_topics = []
+                for topic in topics:
+                    if '_confluent' not in topic:
+                        filtered_topics.append(topic)
+                st.session_state.available_topics = filtered_topics
             else:
                 st.error(message)
                 st.session_state.kafka_connected = False
@@ -132,7 +136,11 @@ def show_configuration_page():
                 with st.spinner("Refreshing topics..."):
                     kafka_utils = KafkaUtils(st.session_state.kafka_config)
                     topics = kafka_utils.get_topics()
-                    st.session_state.available_topics = topics
+                    filtered_topics = []
+                    for topic in topics:
+                        if '_confluent' not in topic:
+                            filtered_topics.append(topic)
+                    st.session_state.available_topics = filtered_topics
                     if topics:
                         st.success(f"✅ Found {len(topics)} topics")
                     else:
@@ -170,7 +178,7 @@ def show_configuration_page():
                 message_count = st.number_input(
                     "Number of Messages",
                     min_value=1,
-                    max_value=100000,
+                    max_value=10000000,
                     value=1000,
                     help="Maximum number of messages to consume"
                 )
@@ -242,13 +250,13 @@ def show_configuration_page():
                 col1, col2 = st.columns(2)
                 
                 with col1:
-                    # Only CSV format for file output
+                    # Only TXT format for file output
                     st.selectbox(
                         "Output Format",
-                        options=["csv"],
+                        options=["txt"],
                         index=0,
                         disabled=True,
-                        help="CSV format is used for file output. Parquet will be generated for querying if needed."
+                        help="Currently output format is TXT only"
                     )
                 
                 with col2:
@@ -484,86 +492,50 @@ def process_kafka_data(topic, consumption_config, output_config, kafka_config, m
         status_text.text("Starting data consumption...")
         progress_bar.progress(10)
         
+        custom_filename = output_config.get('filename', '')
+        file_path = data_processor.generate_filepath(topic, custom_filename)
+
         # Consume messages based on method
-        messages = None
         if consumption_config['method'] == 'count':
-            messages = kafka_utils.consume_messages_by_count(topic, consumption_config['count'])
+            kafka_utils.consume_messages_by_count(file_path, topic, consumption_config['count'])
         elif consumption_config['method'] == 'date_range':
-            messages = kafka_utils.consume_messages_by_date_range(
+            kafka_utils.consume_messages_by_date_range(
+                file_path,
                 topic, 
                 consumption_config['start_date'], 
                 consumption_config['end_date']
             )
-        elif consumption_config['method'] == 'all':
-            messages = kafka_utils.consume_all_messages(topic, consumption_config['max_messages'])
         
-        progress_bar.progress(30)
-        status_text.text("Processing messages...")
-        
-        if output_config['method'] == 'file':
-            # File output - save as CSV and optionally to MinIO
-            custom_filename = output_config.get('filename', '')
-            success, message, file_path = data_processor.process_and_save(
-                messages, topic, 'csv', custom_filename
-            )
+        progress_bar.progress(60)
+        status_text.text("Processing messages done...")
+
+        if file_path and output_config['method'] == 'file':
+            # Upload to MinIO
+            minio_utils = MinIOUtils(minio_config)
+            status_text.text("Uploading to MinIO...")
             
-            progress_bar.progress(60)
+            upload_success, upload_message = minio_utils.upload_file(file_path)
             
-            if success and file_path:
-                # Upload to MinIO
-                minio_utils = MinIOUtils(minio_config)
-                status_text.text("Uploading to MinIO...")
-                
-                upload_success, upload_message = minio_utils.upload_file(file_path)
-                
-                progress_bar.progress(90)
-                
-                if upload_success:
-                    # Clean up local file
-                    try:
-                        os.remove(file_path)
-                    except:
-                        pass
-                    
-                    progress_bar.progress(100)
-                    status_text.text("✅ Processing completed!")
-                    
-                    st.success(f"✅ {message}")
-                    st.success(f"📁 {upload_message}")
-                    st.info("💡 CSV file saved to MinIO. You can convert it to Parquet in the Query page for analytics.")
-                    
-                    # Show data preview
-                    show_data_preview(data_processor, kafka_utils, topic, consumption_config)
-                else:
-                    st.error(f"❌ Upload failed: {upload_message}")
-            else:
-                st.error(f"❌ Processing failed: {message}")
-                
-        else:  # API output
-            # Convert messages to DataFrame for processing
-            df = data_processor.messages_to_dataframe(messages)
+            progress_bar.progress(100)
             
-            progress_bar.progress(60)
-            
-            if not df.empty:
-                status_text.text("Sending data to API...")
-                
-                # Send to API
-                api_success, api_message = send_data_to_api(df, output_config)
+            if upload_success:
+                # Clean up local file
+                try:
+                    os.remove(file_path)
+                except:
+                    pass
                 
                 progress_bar.progress(100)
                 status_text.text("✅ Processing completed!")
                 
-                if api_success:
-                    st.success(f"✅ Successfully sent {len(df)} messages to API")
-                    st.success(f"🌐 {api_message}")
-                    
-                    # Show data preview
-                    show_data_preview_from_df(df)
-                else:
-                    st.error(f"❌ API send failed: {api_message}")
+                st.success(f"✅ File processing and upload completed!")
+                st.success(f"📁 {upload_message}")
+                st.info("💡 CSV file saved to MinIO. You can convert it to Parquet in the Query page for analytics.")
+                
+                # Show data preview
+                show_data_preview(data_processor, kafka_utils, topic, consumption_config)
             else:
-                st.error("❌ No messages to send to API")
+                st.error(f"❌ Upload failed: {upload_message}")
     
     except Exception as e:
         st.error(f"❌ Error during processing: {str(e)}")

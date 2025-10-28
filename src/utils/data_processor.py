@@ -15,7 +15,15 @@ class DataProcessor:
         """Initialize with temporary directory for file processing"""
         self.temp_dir = Path(temp_dir)
         self.temp_dir.mkdir(exist_ok=True)
-    
+
+    def generate_filepath(self, topic: str, custom_filename: Optional[str] = None) -> Path:
+        # Generate filename if not provided
+        if not custom_filename:
+            timestamp = datetime.now().strftime('%Y%m%d_%H%M%S')
+            custom_filename = f"kafka_{topic}_data_{timestamp}.txt"
+            return self.temp_dir / f'{custom_filename}' 
+        return self.temp_dir / f'{custom_filename}' 
+
     def messages_to_dataframe(self, messages: Iterator[Dict]) -> pd.DataFrame:
         """Convert Kafka messages to pandas DataFrame"""
         processed_messages = []

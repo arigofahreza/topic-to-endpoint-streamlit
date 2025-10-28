@@ -5,6 +5,7 @@ import os
 import logging
 from typing import List, Dict, Optional, Tuple
 from datetime import datetime
+from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +44,7 @@ class MinIOUtils:
             logger.error(f"Error ensuring bucket exists: {e}")
             return False
     
-    def upload_file(self, file_path: str, object_name: Optional[str] = None) -> Tuple[bool, str]:
+    def upload_file(self, file_path: Path, object_name: Optional[str] = None) -> Tuple[bool, str]:
         """Upload a file to MinIO"""
         if not object_name:
             object_name = os.path.basename(file_path)
@@ -59,7 +60,7 @@ class MinIOUtils:
             self.client.fput_object(
                 bucket_name=self.bucket_name,
                 object_name=object_name,
-                file_path=file_path
+                file_path=file_path.as_posix()
             )
             return True, f"Successfully uploaded {object_name}"
         except Exception as e:
